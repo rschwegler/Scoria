@@ -22,4 +22,4 @@ pub mod target;
 
 pub use args::{parse, usage, version, Args, Flag, FLAGS};
 pub use instance::{forward, socket_dir, socket_for, Forward};
-pub use target::{resolve, Target};
+pub use target::{resolve, resolve_file, Target};

@@ -137,7 +137,12 @@ pub struct Vault {
 impl Vault {
     /// Opens a vault with the default `.obsidian` config directory.
     pub fn open(root: impl AsRef<Path>) -> Result<Vault, VaultError> {
-        Vault::open_with_config_dir(root, DEFAULT_CONFIG_DIR)
+        // `scoria --file` sets SCORIA_VAULT_CONFIG: an absolute folder outside the vault
+        // takes the place of `.obsidian`, so nothing Scoria saves lands in the vault itself.
+        match std::env::var("SCORIA_VAULT_CONFIG") {
+            Ok(dir) if Path::new(&dir).is_absolute() => Vault::open_with_config_dir(root, &dir),
+            _ => Vault::open_with_config_dir(root, DEFAULT_CONFIG_DIR),
+        }
     }
 
     pub fn open_with_config_dir(
@@ -615,7 +620,13 @@ impl Vault {
         value: &T,
         merge: bool,
     ) -> Result<(), VaultError> {
-        let path = self.write_path(&format!("{}/{name}", self.config_dir))?;
+        // An absolute config folder (SCORIA_VAULT_CONFIG) lies outside the vault on
+        // purpose, so it is written directly; a vault-relative one keeps the guarded path.
+        let path = if Path::new(&self.config_dir).is_absolute() {
+            Path::new(&self.config_dir).join(name)
+        } else {
+            self.write_path(&format!("{}/{name}", self.config_dir))?
+        };
         let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
         std::fs::create_dir_all(&dir).map_err(|source| VaultError::Io {
             path: dir.clone(),

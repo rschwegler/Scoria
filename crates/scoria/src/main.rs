@@ -21,6 +21,7 @@
 // output back.
 #![windows_subsystem = "windows"]
 
+mod app_menu;
 mod assets;
 mod backlinks;
 mod bases;
@@ -34,6 +35,7 @@ mod copy_results;
 mod debug_info;
 mod editor;
 mod explorer;
+mod file_mode;
 mod export_modals;
 mod file_menu;
 mod fold;
@@ -201,6 +203,26 @@ fn startup() -> Startup {
     if args.version {
         println!("{}", scoria_cli::version());
         return Startup::Done;
+    }
+    // `--file`: one file alone, its folder the vault and its state kept out
+    // of any `.obsidian` (see `file_mode`).
+    if let Some(given) = args.file.clone() {
+        if args.vault.is_some() {
+            eprintln!("scoria: --file takes the file itself; leave out the vault argument");
+            return Startup::Failed(2);
+        }
+        match scoria_cli::resolve_file(&given) {
+            Ok((folder, name)) => {
+                file_mode::enter(&folder.join(&name));
+                args.vault = Some(folder);
+                args.open_path = Some(name);
+                return Startup::Run(Box::new(args));
+            }
+            Err(error) => {
+                eprintln!("scoria: {error}");
+                return Startup::Failed(2);
+            }
+        }
     }
     // A folder is the vault; a file is a note (or a canvas, a base, a PDF)
     // in the vault above it, which is what a file manager hands over and
@@ -478,6 +500,10 @@ fn main() {
     app.on_reopen(|cx| {
         drop(main_window::ensure(cx));
     });
+    // A file the Finder hands over (double-click, `open note.md`) opens alone
+    // in a `scoria --file` of its own.
+    app.on_open_urls(file_mode::open_urls);
+    let bare_launch = file_mode::bare_launch();
     app.run(move |cx: &mut App| {
         cx.set_global(theme);
         // Remote images (`![alt](https://...)`) load through gpui's `img()`,
@@ -490,6 +516,9 @@ fn main() {
         theme::fonts::set_installed(installed_families(cx));
         bind_all_keys(cx, &registry);
         cx.set_global(Commands(registry));
+        if cfg!(target_os = "macos") {
+            app_menu::set(cx);
+        }
 
         let (width, height) = args.size.unwrap_or((1400.0, 900.0));
         // `theme: "system"` follows the desktop, which is Obsidian's default
@@ -574,7 +603,7 @@ fn main() {
                     Ok(window)
                 })
             });
-        let opening = main_window::init(args.vault.clone(), open, cx);
+        let first_vault = args.vault.clone();
         cx.on_action(move |_: &Quit, cx| {
             // Save the note and the layout before the window goes away. The
             // window is the main window as it is now: on macOS the one this
@@ -601,6 +630,20 @@ fn main() {
         // Everything that needs the window follows it into a task: gpui
         // opens it from a task of its own (see `main_window`).
         cx.spawn(async move |cx| {
+            // Started by the Finder only to receive a file: the file has gone
+            // to a `scoria --file` of its own, so this one quits without a
+            // window. The open event comes with the launch; a short wait
+            // catches it either side of `applicationDidFinishLaunching`.
+            if bare_launch {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(400))
+                    .await;
+                if file_mode::forwarded() {
+                    cx.update(|cx| cx.quit());
+                    return;
+                }
+            }
+            let opening = cx.update(|cx| main_window::init(first_vault, open, cx));
             let window = opening.await.expect("open main window");
             cx.update(move |cx| {
                 // Bound before the startup flags are applied, so `--control`

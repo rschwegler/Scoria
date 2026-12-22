@@ -23,6 +23,28 @@ pub enum Target {
     File { vault: PathBuf, path: String },
 }
 
+/// `--file`: one file opened alone. Symbolic links are resolved first, so a
+/// note reached through a linked folder or a linked file is opened at its
+/// real place (the vault refuses to write through a link). The file's own
+/// folder is the vault: no `.obsidian` above it is looked for, and no vault
+/// on the machine's list is consulted.
+pub fn resolve_file(given: &Path) -> Result<(PathBuf, String), String> {
+    let real = std::fs::canonicalize(absolute(given))
+        .map_err(|e| format!("{}: {e}", given.display()))?;
+    if !real.is_file() {
+        return Err(format!("{}: --file wants a file, not a folder", given.display()));
+    }
+    let folder = real
+        .parent()
+        .ok_or_else(|| format!("{}: no folder to open it in", given.display()))?
+        .to_path_buf();
+    let name = real
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .ok_or_else(|| format!("{}: no file name", given.display()))?;
+    Ok((folder, name))
+}
+
 /// Resolves one path argument, or says why it cannot be opened.
 pub fn resolve(given: &Path) -> Result<Target, String> {
     resolve_with(given, &known_vaults())
@@ -122,6 +144,31 @@ mod tests {
         resolve_with_config(given, known, |dir| {
             dir.starts_with(root) && dir.join(DEFAULT_CONFIG_DIR).is_dir()
         })
+    }
+
+    #[test]
+    fn a_file_alone_is_opened_in_its_own_folder_through_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        // A vault above the note must not be found.
+        std::fs::create_dir_all(root.join("vault/.obsidian")).unwrap();
+        std::fs::create_dir_all(root.join("vault/sub")).unwrap();
+        std::fs::write(root.join("vault/sub/note.md"), "# Note\n").unwrap();
+        let (folder, name) = resolve_file(&root.join("vault/sub/note.md")).unwrap();
+        assert_eq!(folder, root.join("vault/sub"));
+        assert_eq!(name, "note.md");
+        // A linked folder and a linked file both land on the real place.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("vault/sub"), root.join("linked-dir")).unwrap();
+            std::os::unix::fs::symlink(root.join("vault/sub/note.md"), root.join("linked.md"))
+                .unwrap();
+            let (folder, name) = resolve_file(&root.join("linked-dir/note.md")).unwrap();
+            assert_eq!((folder, name.as_str()), (root.join("vault/sub"), "note.md"));
+            let (folder, name) = resolve_file(&root.join("linked.md")).unwrap();
+            assert_eq!((folder, name.as_str()), (root.join("vault/sub"), "note.md"));
+        }
+        assert!(resolve_file(&root.join("vault")).is_err());
     }
 
     #[test]

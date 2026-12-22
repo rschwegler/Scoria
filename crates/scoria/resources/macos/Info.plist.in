@@ -36,6 +36,23 @@
   <true/>
   <key>NSHumanReadableCopyright</key>
   <string>MIT licensed</string>
+  <!-- Markdown files: a double-click or `open note.md` hands the file over in an open event,
+       which opens it alone (`scoria --file`). Alternate: Scoria is offered, not imposed. -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Markdown document</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>net.daringfireball.markdown</string>
+      </array>
+    </dict>
+  </array>
   <!-- The hidden frame draws its own title bar, and the window is the app's whole surface. -->
   <key>NSSupportsAutomaticGraphicsSwitching</key>
   <true/>

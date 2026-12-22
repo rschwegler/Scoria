@@ -97,6 +97,16 @@ pub const FLAGS: &[Flag] = &[
         OPENING,
         "Start another Scoria instead of handing the arguments to the one already showing this vault",
     ),
+    alias(
+        f(
+            "--file",
+            Some("<file>"),
+            None,
+            OPENING,
+            "Open this one file alone, in a window of its own: its folder is the vault, no `.obsidian` above it is looked for, symbolic links are resolved, and nothing is written into any `.obsidian` (Scoria keeps the window's state in its own folder)",
+        ),
+        "-f",
+    ),
     f(
         "--size",
         Some("<w>x<h>"),
@@ -326,6 +336,8 @@ pub struct Args {
     /// Start a second Scoria rather than handing these arguments to the one
     /// already showing the vault.
     pub new_window: bool,
+    /// `--file`: one file opened alone (see [`crate::resolve_file`]).
+    pub file: Option<PathBuf>,
     pub help: bool,
     pub version: bool,
 }
@@ -342,6 +354,7 @@ impl Args {
     /// one in an environment that set `SCORIA_SINGLE_INSTANCE=0`.
     pub fn single_instance(&self) -> bool {
         !self.new_window
+            && self.file.is_none()
             && self.control.is_none()
             && self.synthetic.is_none()
             && self.stress.is_none()
@@ -449,6 +462,7 @@ fn apply(args: &mut Args, spec: &Flag, value: Option<String>) -> Result<(), Stri
             args.uri = Some(text);
         }
         "--new-window" => args.new_window = true,
+        "--file" => args.file = Some(PathBuf::from(text)),
         "--size" => {
             args.size = Some(
                 parse_size(&text)
